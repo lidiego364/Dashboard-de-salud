@@ -3,10 +3,10 @@
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { DataProvider } from "@/components/DataProvider";
-import { Header } from "@/components/Header";
+import { Shell } from "@/components/Shell";
 import HoyPage from "@/app/(app)/page";
 import UniPage from "@/app/(app)/uni/page";
-import SaludPage from "@/app/(app)/salud/page";
+import EntrenoPage from "@/app/(app)/entreno/page";
 import FinanzasPage from "@/app/(app)/finanzas/page";
 import TrabajoPage from "@/app/(app)/trabajo/page";
 import PersonalPage from "@/app/(app)/personal/page";
@@ -16,7 +16,8 @@ import { ErrorBoundary } from "./ErrorBoundary";
 const PAGES: Record<string, () => React.ReactNode> = {
   "/": HoyPage,
   "/uni": UniPage,
-  "/salud": SaludPage,
+  "/entreno": EntrenoPage,
+  "/salud": EntrenoPage,
   "/finanzas": FinanzasPage,
   "/trabajo": TrabajoPage,
   "/personal": PersonalPage,
@@ -33,14 +34,11 @@ function App() {
   return (
     <DataProvider>
       <div className="app-bg">
-        <ErrorBoundary resetKey={path}>
-          <Header />
-        </ErrorBoundary>
-        <main style={{ maxWidth: 1320, margin: "0 auto", padding: "28px 24px 64px" }}>
+        <Shell>
           <ErrorBoundary resetKey={path}>
             <Page />
           </ErrorBoundary>
-        </main>
+        </Shell>
       </div>
     </DataProvider>
   );

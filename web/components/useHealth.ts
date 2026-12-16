@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { healthView } from "@/lib/health";
+import { syncedLabel, weightView, type WeightPoint } from "@/lib/health";
 import { getHealthState, subscribeHealth, type HealthState } from "@/lib/health-live";
+import { useData } from "./DataProvider";
 
-/** Vista de salud compartida por toda la página. Se calcula en el cliente
- *  (depende de "hoy", de la foto incrustada y, en claude.ai, de Garmin en vivo). */
+/** Peso compartido por toda la página: Garmin (foto o en vivo) + pesos anotados a mano. */
 export function useHealth() {
+  const { weights } = useData();
   const [hs, setHs] = useState<HealthState | null>(null);
   useEffect(() => {
     setHs(getHealthState());
@@ -16,16 +17,16 @@ export function useHealth() {
     };
   }, []);
   if (!hs) return null;
-  const view = hs.snap ? healthView(hs.snap) : null;
+  const points: WeightPoint[] = [
+    ...(hs.snap?.weights ?? []).map((w) => ({ ...w, source: "garmin" as const })),
+    ...weights.map((w) => ({ date: w.date, kg: w.kg, source: "manual" as const, id: w.id })),
+  ];
   return {
-    /** null = todavía no hay pesajes reales (nunca se muestran números inventados). */
-    view,
-    live: view !== null,
+    view: weightView(points),
+    points,
     source: hs.source,
     loading: hs.loading,
     error: hs.error,
-    /** Sin pesajes y sin lectura en curso: se explica por qué. */
-    unavailable: view === null && !hs.loading,
-    reason: hs.error ?? "Todavía no hay pesajes de Garmin. Abre Diego OS en claude.ai para leerlos.",
+    synced: hs.snap ? syncedLabel(hs.snap) : null,
   };
 }

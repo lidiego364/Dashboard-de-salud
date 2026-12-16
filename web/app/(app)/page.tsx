@@ -4,282 +4,251 @@ import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { TaskDialog } from "@/components/forms";
 import { AddButton, TaskItem } from "@/components/items";
-import { Card, Columns, GoalsCard, GoToButton, KickerRow, Loading, RemindersCard } from "@/components/Cards";
-import { dayNum, dowShort, greeting, nowHM, relativeDays, shortDate, todayISO } from "@/lib/dates";
-import { tasksForToday, upcomingDeadlines, weekAhead } from "@/lib/selectors";
-import { AREA_KEYS, AREAS, type Area } from "@/lib/types";
-import { BudgetCard, monthName } from "@/components/fin/Finance";
-import { useZelle } from "@/components/useZelle";
-import { withZelle } from "@/lib/finance";
+import { Card, GoToButton, Loading, RemindersCard } from "@/components/Cards";
+import { addDays, greeting, nowHM, todayISO } from "@/lib/dates";
+import { tasksForToday, upcomingDeadlines } from "@/lib/selectors";
 import { useHealth } from "@/components/useHealth";
 import { useCalendar } from "@/components/useCalendar";
 import { DeadlineList } from "@/components/DeadlineList";
-import { withWeights } from "@/lib/uni";
-import { CreatineToday } from "@/components/health/Logs";
-import { NotifyCard } from "@/components/NotifyCard";
+import { CreatineCard } from "@/components/health/Logs";
+import { CardMini } from "@/components/os/CreditCard";
+import { useTrainingWeek } from "@/components/os/Training";
+import { WeightEntry } from "@/components/os/Weight";
+import { KIND_STYLE, kindOf, minutesBetween, planFor, type BlockKind } from "@/lib/plan";
+
+type AgendaItem = { id: string; title: string; start: string | null; end: string | null; kind: BlockKind; link: string | null; location: string | null };
+
+const fmtLeft = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}` : `${min} min`);
 
 export default function HoyPage() {
-  const { tasks, reminders, courses, assignment_meta, transactions, loading } = useData();
-  const zelle = useZelle();
-  const [adding, setAdding] = useState<{ date: string | null } | null>(null);
+  const { tasks, loading } = useData();
+  const [adding, setAdding] = useState(false);
+  const [weighing, setWeighing] = useState(false);
   const health = useHealth();
   const cal = useCalendar();
+  const week = useTrainingWeek();
   if (loading || !health) return <Loading />;
 
   const today = todayISO();
-  const todays = tasksForToday(tasks, today, todayISO);
-  const doneCount = todays.filter((t) => t.done_at).length;
-  const pending = todays.length - doneCount;
-  const groups = AREA_KEYS.map((a) => ({ area: a, ...AREAS[a], tasks: todays.filter((t) => t.area === a) })).filter((g) => g.tasks.length);
-  const week = weekAhead(tasks, reminders, today, cal.events);
-  const agenda = cal.events.filter((e) => e.date === today).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
   const now = nowHM();
-  const nextEvent = agenda.find((e) => e.time && (e.endTime ?? e.time) > now);
-  // % de la nota según los syllabus; las marcadas como hechas en Universidad no aparecen.
-  const deadlines = withWeights(upcomingDeadlines(tasks, today, 200, cal.events, now), courses, assignment_meta).slice(0, 5);
-  const finTxs = withZelle(transactions, zelle.items);
+  const fromCalendar = cal.available && !cal.error && !cal.loading;
+  const agenda: AgendaItem[] = fromCalendar
+    ? cal.events
+        .filter((e) => e.date === today)
+        .map((e) => ({ id: e.id, title: e.title, start: e.time, end: e.endTime, kind: kindOf(e.title, e.course), link: e.link, location: e.location }))
+    : planFor(today).map((b, i) => ({ id: `plan-${i}`, title: b.title, start: b.start, end: b.end, kind: b.kind, link: null, location: null }));
+  agenda.sort((a, b) => (a.start ?? "").localeCompare(b.start ?? ""));
+  const timed = agenda.filter((a) => a.start && a.kind !== "creatina");
+  const current = timed.find((a) => a.start! <= now && (a.end ?? a.start!) > now);
+  const next = timed.find((a) => a.start! > now);
 
-  const summary = [
-    pending === 0 ? "Nada pendiente hoy" : `${pending} ${pending === 1 ? "tarea pendiente" : "tareas pendientes"} hoy`,
-    nextEvent
-      ? nextEvent.time! <= now
-        ? `Ahora: ${nextEvent.title} (hasta las ${nextEvent.endTime})`
-        : `Próximo: ${nextEvent.title} a las ${nextEvent.time}`
-      : agenda.length > 0 && `${agenda.length} ${agenda.length === 1 ? "evento" : "eventos"} hoy en tu calendario`,
-    deadlines[0] && `${deadlines[0].title} vence ${relativeDays(deadlines[0].date, today).toLowerCase()}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const todays = tasksForToday(tasks, today, todayISO);
+  const pending = todays.filter((t) => !t.done_at).length;
+  const deadlines = upcomingDeadlines(tasks, today, 4, cal.events, now).filter((d) => d.date <= addDays(today, 10));
+  const todayTraining = week.days.find((d) => d.date === today);
+  const focusMin = agenda.filter((a) => a.kind === "foco" && a.start && a.end).reduce((s, a) => s + minutesBetween(a.start!, a.end!), 0);
+  const office = agenda.some((a) => a.kind === "transporte");
+
+  const dayKind = [
+    todayTraining?.padel.planned && "pádel",
+    todayTraining?.gym.planned && `gym (${todayTraining.gym.label})`,
+    office ? "oficina" : focusMin > 0 && "trabajo desde casa",
+  ].filter(Boolean);
 
   return (
     <>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 24 }}>
-        <h1 style={{ fontSize: 34, margin: 0 }}>{greeting()}, Diego</h1>
-        <div style={{ fontSize: 14, color: "var(--color-neutral-400)" }}>{summary}</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 20 }}>
+        <h1 className="hello" style={{ fontSize: 32, margin: 0 }}>
+          {greeting()}, Diego
+        </h1>
+        <div style={{ fontSize: 14, color: "var(--color-neutral-400)" }}>
+          {dayKind.length ? `Hoy toca ${dayKind.join(" · ")}` : "Día libre en tu plan"}
+          {pending > 0 && ` · ${pending} ${pending === 1 ? "pendiente" : "pendientes"}`}
+        </div>
       </div>
 
-      <Columns
-        main={
-          <>
-            <Card style={{ padding: "18px 20px", gap: 14 }}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                <div className="card-title" style={{ fontSize: 19 }}>
-                  ¿Qué tengo que hacer hoy?
-                </div>
-                <div style={{ fontSize: 12, color: "var(--color-neutral-500)", marginLeft: "auto" }}>
-                  {doneCount} de {todays.length} hechas
-                </div>
-                <AddButton label="Tarea" onClick={() => setAdding({ date: today })} />
-              </div>
-              <div style={{ height: 3, borderRadius: 2, background: "var(--color-neutral-800)", overflow: "hidden" }}>
-                <div
-                  style={{
-                    height: "100%",
-                    width: `${todays.length ? (doneCount / todays.length) * 100 : 0}%`,
-                    background: "var(--color-accent)",
-                    transition: "width .2s",
-                  }}
-                />
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: "18px 24px", marginTop: 4 }}>
-                {groups.map((g) => (
-                  <div key={g.area} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 7,
-                        fontSize: 11,
-                        letterSpacing: "0.1em",
-                        textTransform: "uppercase",
-                        color: "var(--color-accent-300)",
-                      }}
-                    >
-                      <i className={g.icon} style={{ fontSize: 14 }} />
-                      {g.label}
-                    </div>
-                    {g.tasks.map((t) => (
-                      <TaskItem key={t.id} task={t} />
-                    ))}
-                  </div>
-                ))}
-                {!groups.length && <div className="empty">No hay nada para hoy. Agrega una tarea con “+ Tarea”.</div>}
-              </div>
-            </Card>
+      <div className="grid-main">
+        <div className="stack">
+          <div className="hero">
+            {current ? (
+              <>
+                <span className="small muted">Ahora · hasta las {current.end}</span>
+                <span style={{ fontSize: 24, fontWeight: 500, display: "flex", alignItems: "center", gap: 10 }}>
+                  <i className={KIND_STYLE[current.kind].icon} /> {current.title}
+                </span>
+                <span className="small muted">
+                  Quedan {fmtLeft(minutesBetween(now, current.end ?? now))}
+                  {next ? ` · después: ${next.title} a las ${next.start}` : " · es lo último del día"}
+                </span>
+              </>
+            ) : next ? (
+              <>
+                <span className="small muted">Siguiente · en {fmtLeft(minutesBetween(now, next.start!))}</span>
+                <span style={{ fontSize: 24, fontWeight: 500, display: "flex", alignItems: "center", gap: 10 }}>
+                  <i className={KIND_STYLE[next.kind].icon} /> {next.title}
+                </span>
+                <span className="small muted">
+                  {next.start}
+                  {next.end ? `–${next.end}` : ""}
+                  {next.location ? ` · ${next.location}` : ""}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="small muted">Agenda</span>
+                <span style={{ fontSize: 22, fontWeight: 500 }}>{timed.length ? "Terminaste lo planeado de hoy" : "Nada agendado hoy"}</span>
+                <span className="small muted">Mañana: {planFor(addDays(today, 1)).filter((b) => b.kind !== "creatina").map((b) => b.title.replace("Foco · ", "")).slice(0, 3).join(" · ") || "libre"}</span>
+              </>
+            )}
+          </div>
 
-            <Card style={{ padding: "18px 20px", gap: 14 }}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                <div className="card-title">Esta semana</div>
-                <div style={{ fontSize: 12, color: "var(--color-neutral-500)" }}>
-                  {shortDate(week[0].day)} – {shortDate(week[6].day)}
-                </div>
-              </div>
-              <div className="scroll-x" style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(92px,1fr))", gap: 6 }}>
-                {week.map(({ day, events }, i) => (
-                  <div
-                    key={day}
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 6,
-                      padding: "10px 8px",
-                      borderRadius: "var(--radius-md)",
-                      minHeight: 170,
-                      background: i === 0 ? "color-mix(in srgb, var(--color-accent) 8%, transparent)" : "transparent",
-                      boxShadow: i === 0 ? "inset 0 0 0 1px var(--color-accent-700)" : "inset 0 0 0 1px var(--color-neutral-900)",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-                      <span style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--color-neutral-500)" }}>
-                        {dowShort(day)}
+          <Card style={{ padding: "18px 20px", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+              <div className="card-title">Agenda de hoy</div>
+              <span className="small muted">
+                {cal.loading ? "Leyendo tu calendario…" : fromCalendar ? "Google Calendar" : cal.error ? "Según tu plan (no pude leer el calendario)" : "Según tu plan"}
+              </span>
+              {focusMin > 0 && (
+                <span className="tag tag-neutral" style={{ marginLeft: "auto" }}>
+                  <i className="ph ph-target" style={{ marginRight: 4 }} /> {fmtLeft(focusMin)} de foco
+                </span>
+              )}
+            </div>
+            {agenda.length ? (
+              <div className="timeline">
+                {agenda.map((a) => {
+                  const past = !!a.start && (a.end ?? a.start) <= now;
+                  const isNow = a === current;
+                  const st = KIND_STYLE[a.kind];
+                  const body = (
+                    <>
+                      <span style={{ fontSize: 14, display: "flex", alignItems: "center", gap: 7 }}>
+                        <i className={st.icon} style={{ color: st.color, fontSize: 16 }} />
+                        <span className="ellipsis">{a.title}</span>
+                        {isNow && <span className="tag tag-accent" style={{ padding: "1px 7px", fontSize: 10 }}>Ahora</span>}
                       </span>
-                      <span style={{ fontSize: 17, fontWeight: 500, color: i === 0 ? "var(--color-accent-300)" : "var(--color-text)" }}>
-                        {dayNum(day)}
+                      <span className="small muted">
+                        {a.start && a.end ? `${a.start}–${a.end} · ${fmtLeft(minutesBetween(a.start, a.end))}` : "Todo el día"}
+                        {a.location ? ` · ${a.location}` : ""}
                       </span>
-                      <button
-                        className="btn btn-ghost"
-                        style={{ marginLeft: "auto", padding: "0 4px", fontSize: 13, color: "var(--color-neutral-600)" }}
-                        aria-label={`Agregar tarea el ${shortDate(day)}`}
-                        onClick={() => setAdding({ date: day })}
-                      >
-                        <i className="ph ph-plus" />
-                      </button>
-                    </div>
-                    {events.map((e) => {
-                      const isCal = e.kind === "calendar";
-                      const body = (
-                        <>
-                          <span style={{ fontSize: 11, color: "var(--color-neutral-400)", display: "flex", alignItems: "center", gap: 4 }}>
-                            {e.kind === "reminder" ? <i className="ph ph-bell" /> : isCal ? <i className="ph ph-calendar-blank" /> : null}
-                            {e.kind !== "reminder" && e.time}
-                          </span>
-                          <span style={{ fontSize: 12, lineHeight: 1.3, textDecoration: e.done ? "line-through" : "none" }}>{e.title}</span>
-                        </>
-                      );
-                      const style: React.CSSProperties = {
-                        display: "flex",
-                        flexDirection: "column",
-                        padding: "5px 7px",
-                        borderRadius: "var(--radius-sm)",
-                        background: isCal ? "var(--color-surface)" : e.area === "uni" ? "var(--color-accent-900)" : "var(--color-neutral-900)",
-                        boxShadow: isCal ? "inset 0 0 0 1px var(--color-neutral-800)" : undefined,
-                        borderLeft: `2px solid ${isCal ? "var(--color-neutral-400)" : eventLine(e.area)}`,
-                        opacity: e.done ? 0.55 : 1,
-                        color: "inherit",
-                        textDecoration: "none",
-                      };
-                      return isCal && e.link ? (
-                        <a key={e.kind + e.id} href={e.link} target="_blank" rel="noopener noreferrer" style={style} title="Abrir en Google Calendar">
+                    </>
+                  );
+                  return (
+                    <div key={a.id} className={`tl-item${past ? " past" : ""}${isNow ? " now" : ""}`}>
+                      <span className="tl-time">{a.start ?? "—"}</span>
+                      <span className="tl-rail">
+                        <span className="tl-dot" style={{ background: st.color }} />
+                      </span>
+                      {a.link ? (
+                        <a className="tl-body" href={a.link} target="_blank" rel="noopener noreferrer" style={{ display: "flex", flexDirection: "column", color: "inherit", textDecoration: "none" }}>
                           {body}
                         </a>
                       ) : (
-                        <div key={e.kind + e.id} style={style}>
+                        <div className="tl-body" style={{ display: "flex", flexDirection: "column" }}>
                           {body}
                         </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </Card>
-          </>
-        }
-        side={
-          <>
-            {cal.available && (
-              <Card>
-                <KickerRow kicker="Hoy en tu calendario">
-                  <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--color-neutral-500)" }}>Google Calendar</span>
-                </KickerRow>
-                {cal.loading && <div className="empty">Leyendo tu calendario…</div>}
-                {cal.error && <div className="empty">{cal.error}</div>}
-                {!cal.loading && !cal.error && !agenda.length && <div className="empty">Nada en tu calendario hoy.</div>}
-                {agenda.map((e) => {
-                  const past = !!e.time && (e.endTime ?? e.time) <= now;
-                  return (
-                    <a
-                      key={e.id}
-                      href={e.link ?? undefined}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="row-btn"
-                      style={{ alignItems: "baseline", gap: 12, textDecoration: "none", opacity: past ? 0.55 : 1 }}
-                    >
-                      <span style={{ width: 82, flex: "none", fontSize: 12, color: e === nextEvent ? "var(--color-accent-300)" : "var(--color-neutral-500)", fontVariantNumeric: "tabular-nums" }}>
-                        {e.time ? `${e.time}${e.endTime ? `–${e.endTime}` : ""}` : "Todo el día"}
-                      </span>
-                      <span style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
-                        <span style={{ fontSize: 14 }}>{e.title}</span>
-                        {e.location && <span style={{ fontSize: 12, color: "var(--color-neutral-500)" }}>{e.location}</span>}
-                      </span>
-                    </a>
+                      )}
+                    </div>
                   );
                 })}
-              </Card>
+              </div>
+            ) : (
+              <div className="empty">Nada en tu agenda hoy.</div>
             )}
+          </Card>
 
+          <Card style={{ padding: "18px 20px", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+              <div className="card-title">Pendientes</div>
+              <span className="small muted">
+                {todays.length - pending} de {todays.length} hechas
+              </span>
+              <AddButton label="Tarea" onClick={() => setAdding(true)} />
+            </div>
+            {todays.map((t) => (
+              <TaskItem key={t.id} task={t} />
+            ))}
+            {!todays.length && <div className="empty">Nada pendiente para hoy.</div>}
+          </Card>
+        </div>
+
+        <div className="stack">
+          <CreatineCard />
+
+          <Card style={{ gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div className="card-kicker">Entreno esta semana</div>
+              <GoToButton href="/entreno" label="Ver semana" />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="kpi">
+                <span className="kpi-label">
+                  <i className="ph ph-barbell" /> Gym
+                </span>
+                <span className="kpi-value">
+                  {week.gymDone}
+                  <span className="muted" style={{ fontSize: 16 }}>
+                    /{week.gymPlanned || 5}
+                  </span>
+                </span>
+              </div>
+              <div className="kpi">
+                <span className="kpi-label">
+                  <i className="ph ph-tennis-ball" /> Pádel
+                </span>
+                <span className="kpi-value">
+                  {week.padelDone}
+                  <span className="muted" style={{ fontSize: 16 }}>
+                    /{week.padelPlanned || 5}
+                  </span>
+                </span>
+              </div>
+            </div>
+            {week.makeupNeeded > 0 && (
+              <div className="callout" style={{ padding: "8px 10px" }}>
+                <i className="ph ph-arrow-u-up-left" />
+                <span>Faltaste al gym {week.makeupNeeded === 1 ? "un día" : `${week.makeupNeeded} días`}: repónlo el sábado a las 10:00.</span>
+              </div>
+            )}
+          </Card>
+
+          <Card style={{ gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div className="card-kicker">Peso</div>
+              <GoToButton href="/entreno" label="Tendencia" />
+            </div>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em" }}>{health.view.lastLabel}</span>
+              <span className="small muted">{health.view.lastSub}</span>
+            </div>
+            {health.view.last?.date === today && !weighing ? (
+              <div className="small muted">
+                <i className="ph-fill ph-check-circle" style={{ color: "var(--color-accent)" }} /> Ya te pesaste hoy · tendencia {health.view.trendLabel}
+              </div>
+            ) : weighing || !health.view.last ? (
+              <WeightEntry onDone={() => setWeighing(false)} autoFocus={weighing} />
+            ) : (
+              <button className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => setWeighing(true)}>
+                <i className="ph ph-scales" /> Anotar peso de hoy
+              </button>
+            )}
+          </Card>
+
+          <CardMini />
+
+          {deadlines.length > 0 && (
             <Card>
-              <KickerRow kicker="Deadlines FIU">
-                <GoToButton href="/uni" label="Ver todo" />
-              </KickerRow>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div className="card-kicker">Entregas próximas</div>
+                <GoToButton href="/uni" label="Universidad" />
+              </div>
               <DeadlineList items={deadlines} calendarState={cal} />
             </Card>
-
-            <Card style={{ gap: 8 }}>
-              <KickerRow kicker={`Presupuesto · ${monthName(today.slice(0, 7))}`}>
-                <GoToButton href="/finanzas" label="Finanzas" />
-              </KickerRow>
-              <BudgetCard txs={finTxs} imported={transactions.length > 0} />
-            </Card>
-
-            <Card>
-              <KickerRow kicker="Salud">
-                {health.view ? (
-                  <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>Garmin · {health.view.syncedLabel}</span>
-                ) : (
-                  health.loading && <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>Leyendo Garmin…</span>
-                )}
-                <GoToButton href="/salud" label="Detalle" />
-              </KickerRow>
-              {!health.view ? (
-                <>
-                  <div className="empty">{health.loading ? "Leyendo tus pesajes…" : health.reason}</div>
-                  <CreatineToday />
-                </>
-              ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px 16px" }}>
-                <Stat label="Peso" value={health.view.hoy.weight} unit="kg" big />
-                <Stat label="Tendencia 7 días" value={health.view.hoy.trend} unit="kg" big accent />
-                <Stat label="Ritmo semanal" value={health.view.hoy.weekly} />
-                <CreatineToday />
-              </div>
-              )}
-            </Card>
-
-            <GoalsCard />
-            <RemindersCard limit={5} />
-            <NotifyCard />
-          </>
-        }
-      />
-      {adding && <TaskDialog defaultDate={adding.date} onClose={() => setAdding(null)} />}
-    </>
-  );
-}
-
-function eventLine(area: Area | null) {
-  if (area === "uni") return "var(--color-accent)";
-  if (area === "salud") return "var(--color-accent-300)";
-  return "var(--color-neutral-600)";
-}
-
-function Stat({ label, value, unit, big, accent }: { label: string; value: string; unit?: string; big?: boolean; accent?: boolean }) {
-  return (
-    <div>
-      <div style={{ fontSize: 12, color: "var(--color-neutral-500)" }}>{label}</div>
-      <div style={{ fontSize: big ? 22 : 16, fontWeight: big ? 500 : 400, color: accent ? "var(--color-accent-300)" : undefined }}>
-        {value} {unit && <span style={{ fontSize: big ? 13 : 12, color: "var(--color-neutral-500)" }}>{unit}</span>}
+          )}
+          <RemindersCard limit={4} />
+        </div>
       </div>
-    </div>
+      {adding && <TaskDialog defaultDate={today} onClose={() => setAdding(false)} />}
+    </>
   );
 }

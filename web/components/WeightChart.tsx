@@ -2,13 +2,13 @@ import { daysBetween, shortDate, addDays } from "@/lib/dates";
 
 type Point = { date: string; kg: number };
 
-// Gráfico de peso: pesajes como puntos, media de 7 días como línea y la meta
-// punteada. El eje X es por fecha, así los días sin pesaje quedan como huecos.
-export function WeightChart({ start, days, points, trend, goal }: { start: string; days: number; points: Point[]; trend: Point[]; goal: number }) {
+// Gráfico de peso: pesajes como puntos y media de 7 días como línea.
+// El eje X es por fecha, así los días sin pesaje quedan como huecos.
+export function WeightChart({ start, days, points, trend }: { start: string; days: number; points: Point[]; trend: Point[] }) {
   const x0 = 36, x1 = 632, y0 = 12, y1 = 192;
-  const all = [...points.map((p) => p.kg), ...trend.map((p) => p.kg), goal];
-  const lo = Math.floor(Math.min(...all) - 0.3);
-  const hi = Math.ceil(Math.max(...all) + 0.1);
+  const all = [...points.map((p) => p.kg), ...trend.map((p) => p.kg)];
+  const lo = Math.floor(Math.min(...all) - 0.4);
+  const hi = Math.max(lo + 2, Math.ceil(Math.max(...all) + 0.2));
   const X = (date: string) => x0 + (daysBetween(start, date) / (days - 1)) * (x1 - x0);
   const Y = (v: number) => y0 + ((hi - v) / (hi - lo)) * (y1 - y0);
   const path = trend.map((p, i) => `${i ? "L" : "M"}${X(p.date).toFixed(1)} ${Y(p.kg).toFixed(1)}`).join(" ");
@@ -27,7 +27,6 @@ export function WeightChart({ start, days, points, trend, goal }: { start: strin
           </text>
         </g>
       ))}
-      <line x1={36} x2={632} y1={Y(goal)} y2={Y(goal)} stroke="#8e909b" strokeDasharray="4 4" strokeWidth={1} />
       {points.map((p) => (
         <circle key={p.date} cx={X(p.date)} cy={Y(p.kg)} r={2.8} fill="#8e909b">
           <title>{`${shortDate(p.date)} · ${p.kg.toFixed(1)} kg`}</title>

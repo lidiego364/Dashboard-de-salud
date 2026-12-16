@@ -24,8 +24,8 @@ type DataCtx = Rows & {
 
 const Ctx = createContext<DataCtx | null>(null);
 
-const EMPTY: Rows = { tasks: [], goals: [], reminders: [], creatine: [], courses: [], assignment_meta: [], transactions: [], fin_rules: [], settings: [] };
-const TABLES: TableName[] = ["tasks", "goals", "reminders", "creatine", "courses", "assignment_meta", "transactions", "fin_rules", "settings"];
+const EMPTY: Rows = { tasks: [], goals: [], reminders: [], creatine: [], courses: [], assignment_meta: [], transactions: [], fin_rules: [], settings: [], weights: [], training: [], focus: [] };
+const TABLES: TableName[] = ["tasks", "goals", "reminders", "creatine", "courses", "assignment_meta", "transactions", "fin_rules", "settings", "weights", "training", "focus"];
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<DataCtx["mode"]>(isSupabaseConfigured ? "supabase" : "demo");

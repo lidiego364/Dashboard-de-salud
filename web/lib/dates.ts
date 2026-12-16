@@ -1,5 +1,13 @@
-// Todo se calcula en la zona horaria de Miami, no en la del servidor.
-export const TZ = "America/New_York";
+// Todo se calcula en la zona horaria del dispositivo (Lima en diciembre, Miami
+// el resto del año). Si el navegador no la informa, se usa la de Miami.
+function deviceTZ(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York";
+  } catch {
+    return "America/New_York";
+  }
+}
+export const TZ = deviceTZ();
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const DOW = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
@@ -80,7 +88,7 @@ export function greeting(now = new Date()) {
   return "Buenas noches";
 }
 
-/** Hora actual en Miami como "HH:MM". */
+/** Hora actual (zona del dispositivo) como "HH:MM". */
 export function nowHM(now = new Date()) {
   return new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
 }

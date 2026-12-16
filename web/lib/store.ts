@@ -77,7 +77,7 @@ export function claudeDbStore(db: Db): Store & { replaceAll(data: Backup): Promi
 }
 
 // Postgres devuelve numeric como string.
-const NUMERIC = ["progress", "grams", "amount", "value"];
+const NUMERIC = ["progress", "grams", "amount", "value", "kg", "minutes"];
 function normalizeNumbers<R extends Record<string, unknown>>(r: R): R {
   const out: Record<string, unknown> = { ...r };
   for (const k of NUMERIC) if (k in out && out[k] !== null) out[k] = Number(out[k]);
@@ -181,6 +181,9 @@ function migrate(db: Backup): Backup {
     transactions: db.transactions ?? [],
     fin_rules: db.fin_rules ?? [],
     settings: db.settings ?? [],
+    weights: db.weights ?? [],
+    training: db.training ?? [],
+    focus: db.focus ?? [],
   };
   const goals = db.goals.filter((g) => !(g.title === "Llegar a 85 kg" && g.status === "86.8 kg · faltan 1.8"));
   const clean = withoutPrototypeRows({ ...db, goals });
@@ -192,7 +195,7 @@ function migrate(db: Backup): Backup {
   return next;
 }
 
-export const ALL_TABLES = ["tasks", "goals", "reminders", "creatine", "courses", "assignment_meta", "transactions", "fin_rules", "settings"] as const;
+export const ALL_TABLES = ["tasks", "goals", "reminders", "creatine", "courses", "assignment_meta", "transactions", "fin_rules", "settings", "weights", "training", "focus"] as const;
 
 /** Valida un respaldo JSON antes de importarlo. Las tablas que un respaldo viejo
  *  no trae (creatina, cursos…) se importan vacías. */

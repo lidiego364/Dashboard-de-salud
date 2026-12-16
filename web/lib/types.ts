@@ -117,6 +117,24 @@ export type FinRule = { id: string; merchant_key: string; category: FinCategory;
 /** Ajustes sueltos (p. ej. presupuesto mensual). */
 export type Setting = { id: string; key: string; value: number; created_at: string };
 
+/** Peso anotado a mano (siempre se guarda en kg; se puede escribir en lb). */
+export type Weight = { id: string; date: string; kg: number; created_at: string };
+
+/** Sesión de entreno marcada a mano (cuando Garmin no la registró como gym/pádel). */
+export type Training = { id: string; date: string; kind: "gym" | "padel"; created_at: string };
+
+/** Los 3 proyectos del trabajo. */
+export const PROJECTS = {
+  tiktok: { label: "Community manager de TikTok", short: "TikTok", icon: "ph ph-tiktok-logo", match: /tiktok|community/i },
+  dashboards: { label: "Plataforma de creación de dashboards", short: "Dashboards", icon: "ph ph-squares-four", match: /dashboard/i },
+  desempeno: { label: "Página de medición de desempeño", short: "Desempeño", icon: "ph ph-gauge", match: /desempe/i },
+} as const;
+export type ProjectKey = keyof typeof PROJECTS;
+export const PROJECT_KEYS = Object.keys(PROJECTS) as ProjectKey[];
+
+/** Tiempo de foco registrado en un proyecto. */
+export type Focus = { id: string; date: string; project: ProjectKey; minutes: number; created_at: string };
+
 export type Tables = {
   tasks: Task;
   goals: Goal;
@@ -127,6 +145,9 @@ export type Tables = {
   transactions: Transaction;
   fin_rules: FinRule;
   settings: Setting;
+  weights: Weight;
+  training: Training;
+  focus: Focus;
 };
 export type TableName = keyof Tables;
 export type NewRow<T extends TableName> = Omit<Tables[T], "id" | "created_at">;
