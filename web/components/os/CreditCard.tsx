@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Card } from "@/components/Cards";
 import { useCard } from "@/components/useLive";
 import { CARD, cardSummary, refreshCard, type CardMove } from "@/lib/bbva";
-import { relativeDays, shortDate, todayISO } from "@/lib/dates";
+import { addDays, relativeDays, shortDate, todayISO } from "@/lib/dates";
 import { FIN_CATEGORIES } from "@/lib/types";
 
 export const soles = (n: number, cents = true) =>
@@ -78,7 +78,6 @@ function MoveRow({ m }: { m: CardMove }) {
         <span className="small muted">
           {shortDate(m.date)}
           {m.time ? ` · ${m.time}` : ""} · {cat.label}
-          {m.kind === "consumo" && m.card && m.card !== CARD.last4 ? ` · ·${m.card}` : ""}
         </span>
       </span>
       <span style={{ fontSize: 14, fontVariantNumeric: "tabular-nums", color: m.kind === "pago" ? "#3f9a5b" : undefined, whiteSpace: "nowrap" }}>
@@ -220,50 +219,131 @@ export function CardPanel() {
   );
 }
 
-/** Gasto del mes fuera de la tarjeta de crédito: débito BBVA y Plin. */
-export function OtherSpending() {
+const sumPEN = (xs: CardMove[]) => xs.filter((m) => m.currency === "PEN").reduce((a, m) => a + m.amount, 0);
+const byNewest = (a: CardMove, b: CardMove) => (b.date + (b.time ?? "")).localeCompare(a.date + (a.time ?? ""));
+
+/** Débito: todo lo que no es la tarjeta de crédito (sale directo de tu cuenta), más los Plin. */
+export function debitSummary(moves: CardMove[], today = todayISO()) {
+  const ym = today.slice(0, 7);
+  const debit = moves.filter((m) => m.kind === "consumo" && m.card !== CARD.last4).sort(byNewest);
+  const plin = moves.filter((m) => m.kind === "plin").sort(byNewest);
+  const month = debit.filter((m) => m.date.startsWith(ym));
+  const plinMonth = plin.filter((m) => m.date.startsWith(ym));
+  const weekAgo = addDays(today, -6);
+  const cards = [...new Set(debit.map((m) => m.card).filter(Boolean))] as string[];
+  return {
+    cards,
+    debit,
+    plin,
+    month,
+    plinMonth,
+    monthTotal: sumPEN(month),
+    plinTotal: sumPEN(plinMonth),
+    week: sumPEN(debit.filter((m) => m.date >= weekAgo)),
+    perDay: sumPEN(month) / Math.max(1, Number(today.slice(8, 10))),
+  };
+}
+
+/** Débito este mes, corto, para "Hoy". */
+export function DebitMini() {
   const state = useCard();
-  const ym = todayISO().slice(0, 7);
-  const [showAll, setShowAll] = useState(false);
   if (!state.moves.length) return null;
-  const month = state.moves.filter((m) => m.date.startsWith(ym));
-  const debit = month.filter((m) => m.kind === "consumo" && m.card !== CARD.last4);
-  const plin = month.filter((m) => m.kind === "plin");
-  const credit = month.filter((m) => m.kind === "consumo" && m.card === CARD.last4);
-  const sum = (xs: CardMove[]) => xs.filter((m) => m.currency === "PEN").reduce((a, m) => a + m.amount, 0);
-  const list = [...debit, ...plin].sort((a, b) => (b.date + (b.time ?? "")).localeCompare(a.date + (a.time ?? "")));
+  const d = debitSummary(state.moves);
   return (
-    <Card style={{ gap: 10, marginBottom: 16 }}>
+    <Card style={{ gap: 6 }}>
+      <div className="card-kicker">Débito BBVA{d.cards.length ? ` ·${d.cards.join(" ·")}` : ""}</div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <div className="card-title">Todo lo que gastaste este mes</div>
-        <span className="small muted">Correos de BBVA</span>
+        <span style={{ fontSize: 22, fontWeight: 500, letterSpacing: "-0.02em" }}>{soles(d.monthTotal)}</span>
+        <span className="small muted">este mes · {soles(d.week)} en 7 días</span>
       </div>
-      <div className="kpis">
-        <div className="kpi">
-          <span className="kpi-label">Total</span>
-          <span className="kpi-value">{soles(sum(credit) + sum(debit) + sum(plin), false)}</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Tarjeta de crédito</span>
-          <span className="kpi-value" style={{ fontSize: 22 }}>{soles(sum(credit), false)}</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Débito</span>
-          <span className="kpi-value" style={{ fontSize: 22 }}>{soles(sum(debit), false)}</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Plin / Yape</span>
-          <span className="kpi-value" style={{ fontSize: 22 }}>{soles(sum(plin), false)}</span>
-        </div>
-      </div>
-      <details className="fold" open={showAll} onToggle={(e) => setShowAll((e.target as HTMLDetailsElement).open)}>
-        <summary className="small muted">
-          <i className="ph ph-caret-right" /> Débito y Plin ({list.length})
-        </summary>
-        {list.map((m) => (
-          <MoveRow key={m.id} m={m} />
-        ))}
-      </details>
+      {d.plinTotal > 0 && <div className="small muted">+ {soles(d.plinTotal)} en Plin/Yape este mes</div>}
     </Card>
+  );
+}
+
+/** Panel de la tarjeta de débito (Finanzas): separado de la de crédito. */
+export function DebitPanel() {
+  const state = useCard();
+  const today = todayISO();
+  const [showAll, setShowAll] = useState(false);
+  if (!state.moves.length) return <Card><Unavailable state={state} /></Card>;
+  const d = debitSummary(state.moves, today);
+  const byCat = new Map<string, number>();
+  for (const m of d.month) if (m.currency === "PEN") byCat.set(m.category, (byCat.get(m.category) ?? 0) + m.amount);
+  const cats = [...byCat].sort((a, b) => b[1] - a[1]);
+  const list = showAll ? d.debit : d.month;
+  return (
+    <>
+      <Card style={{ padding: "20px 22px", gap: 14, marginBottom: 16 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <i className="ph ph-bank" style={{ fontSize: 20, color: "var(--color-neutral-400)" }} />
+          <div className="card-title">Débito BBVA{d.cards.length ? ` ·${d.cards.join(" ·")}` : ""}</div>
+        </div>
+        <div className="kpis">
+          <div className="kpi">
+            <span className="kpi-label">Gastado este mes</span>
+            <span className="kpi-value">{soles(d.monthTotal)}</span>
+            <span className="kpi-sub">{d.month.length} compras</span>
+          </div>
+          <div className="kpi">
+            <span className="kpi-label">Últimos 7 días</span>
+            <span className="kpi-value">{soles(d.week)}</span>
+          </div>
+          <div className="kpi">
+            <span className="kpi-label">Promedio por día</span>
+            <span className="kpi-value">{soles(d.perDay)}</span>
+            <span className="kpi-sub">en lo que va del mes</span>
+          </div>
+          <div className="kpi">
+            <span className="kpi-label">Plin / Yape</span>
+            <span className="kpi-value">{soles(d.plinTotal)}</span>
+            <span className="kpi-sub">{d.plinMonth.length} envíos este mes</span>
+          </div>
+        </div>
+      </Card>
+      <div className="grid-main" style={{ marginBottom: 16 }}>
+        <Card style={{ gap: 4 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 4 }}>
+            <div className="card-title">Compras con débito</div>
+            <span className="small muted">{showAll ? "últimos 45 días" : "este mes"}</span>
+            {d.debit.length > d.month.length && (
+              <button className="btn btn-ghost" style={{ marginLeft: "auto", fontSize: 12 }} onClick={() => setShowAll((x) => !x)}>
+                {showAll ? "Solo este mes" : "Ver 45 días"}
+              </button>
+            )}
+          </div>
+          {list.map((m) => (
+            <MoveRow key={m.id} m={m} />
+          ))}
+          {!list.length && <div className="empty">Sin compras con débito {showAll ? "en 45 días" : "este mes"}.</div>}
+        </Card>
+        <div className="stack">
+          <Card style={{ gap: 8 }}>
+            <div className="card-kicker">¿En qué se va? · débito</div>
+            {cats.map(([c, v]) => (
+              <div key={c} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <div style={{ display: "flex", fontSize: 13 }}>
+                  <span>
+                    <i className={FIN_CATEGORIES[c as keyof typeof FIN_CATEGORIES].icon} /> {FIN_CATEGORIES[c as keyof typeof FIN_CATEGORIES].label}
+                  </span>
+                  <span style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums" }}>{soles(v)}</span>
+                </div>
+                <div className="bar" style={{ height: 5 }}>
+                  <span style={{ width: `${(v / d.monthTotal) * 100}%`, background: "var(--color-neutral-400)" }} />
+                </div>
+              </div>
+            ))}
+            {!cats.length && <div className="empty">Aparece cuando haya compras.</div>}
+          </Card>
+          <Card style={{ gap: 4 }}>
+            <div className="card-kicker">Plin / Yape este mes</div>
+            {d.plinMonth.map((m) => (
+              <MoveRow key={m.id} m={m} />
+            ))}
+            {!d.plinMonth.length && <div className="empty">Sin envíos este mes.</div>}
+          </Card>
+        </div>
+      </div>
+    </>
   );
 }

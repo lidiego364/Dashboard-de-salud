@@ -11,7 +11,7 @@ import { useHealth } from "@/components/useHealth";
 import { useCalendar } from "@/components/useCalendar";
 import { DeadlineList } from "@/components/DeadlineList";
 import { CreatineCard } from "@/components/health/Logs";
-import { CardMini } from "@/components/os/CreditCard";
+import { CardMini, DebitMini } from "@/components/os/CreditCard";
 import { useTrainingWeek } from "@/components/os/Training";
 import { WeightEntry } from "@/components/os/Weight";
 import { KIND_STYLE, kindOf, minutesBetween, planFor, type BlockKind } from "@/lib/plan";
@@ -235,6 +235,7 @@ export default function HoyPage() {
           </Card>
 
           <CardMini />
+          <DebitMini />
 
           {deadlines.length > 0 && (
             <Card>
