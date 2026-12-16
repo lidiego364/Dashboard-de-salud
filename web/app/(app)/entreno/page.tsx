@@ -27,22 +27,22 @@ export default function EntrenoPage() {
 
   return (
     <>
-      <PageTitle title="Entreno y peso" sub="Pádel de lunes a viernes temprano · gym en la tarde · si faltas, repones el sábado" />
+      <PageTitle title="Entreno y peso" sub={week.fromCalendar ? "Lo que reservaste en tu calendario vs. lo que registró tu Garmin · si faltas al gym, repones el sábado" : "Pádel y gym de lunes a viernes · si faltas al gym, repones el sábado"} />
 
       <div className="kpis" style={{ marginBottom: 16 }}>
         <Card style={{ gap: 2 }}>
           <span className="kpi-label">Gym esta semana</span>
           <span className="kpi-value">
-            {week.gymDone}/{week.gymPlanned || 5}
+            {week.gymDone}/{week.gymPlanned}
           </span>
           <span className="kpi-sub">{week.missedGym ? `${week.missedGym} faltado${week.missedGym > 1 ? "s" : ""}` : "Sin faltas"}</span>
         </Card>
         <Card style={{ gap: 2 }}>
           <span className="kpi-label">Pádel esta semana</span>
           <span className="kpi-value">
-            {week.padelDone}/{week.padelPlanned || 5}
+            {week.padelDone}/{week.padelPlanned}
           </span>
-          <span className="kpi-sub">Clases de 1 h</span>
+          <span className="kpi-sub">{week.fromCalendar ? "Según tu calendario" : "Según tu plan"}</span>
         </Card>
         <Card style={{ gap: 2 }}>
           <span className="kpi-label">Tiempo entrenado</span>

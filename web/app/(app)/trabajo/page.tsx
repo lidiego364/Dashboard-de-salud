@@ -3,7 +3,8 @@
 import { AreaTasksCard, Card, Loading, PageTitle } from "@/components/Cards";
 import { useData } from "@/components/DataProvider";
 import { addDays, dowShort, shortDate, todayISO } from "@/lib/dates";
-import { minutesBetween, mondayOf, planFor } from "@/lib/plan";
+import { blocksFor, minutesBetween, mondayOf } from "@/lib/plan";
+import { useCalendar } from "@/components/useCalendar";
 import { PROJECT_KEYS, PROJECTS, type ProjectKey } from "@/lib/types";
 
 const GOAL_MIN = { low: 180, high: 240 }; // 3–4 h de foco al día
@@ -12,7 +13,10 @@ const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart
 // Trabajo: 3 proyectos, 3–4 h de foco al día, oficina lun/mié/vie.
 export default function TrabajoPage() {
   const { focus, loading, create, remove } = useData();
+  const cal = useCalendar();
   if (loading) return <Loading />;
+  const calWeek = cal.available && !cal.loading && !cal.error ? cal.week : null;
+  const planFor = (d: string) => blocksFor(d, calWeek);
   const today = todayISO();
   const monday = mondayOf(today, addDays);
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
@@ -120,7 +124,7 @@ export default function TrabajoPage() {
               </div>
             );
           })}
-          <div className="small muted">Planeado según tu calendario (la revisión del viernes cuenta para los 3).</div>
+          <div className="small muted">Planeado según {calWeek ? "tu Google Calendar" : "tu plan"} (la revisión del viernes cuenta para los 3).</div>
         </Card>
       </div>
 

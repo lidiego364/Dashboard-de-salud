@@ -188,7 +188,7 @@ export default function HoyPage() {
                 <span className="kpi-value">
                   {week.gymDone}
                   <span className="muted" style={{ fontSize: 16 }}>
-                    /{week.gymPlanned || 5}
+                    /{week.gymPlanned}
                   </span>
                 </span>
               </div>
@@ -199,7 +199,7 @@ export default function HoyPage() {
                 <span className="kpi-value">
                   {week.padelDone}
                   <span className="muted" style={{ fontSize: 16 }}>
-                    /{week.padelPlanned || 5}
+                    /{week.padelPlanned}
                   </span>
                 </span>
               </div>

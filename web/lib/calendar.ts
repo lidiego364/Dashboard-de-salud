@@ -82,11 +82,14 @@ export type CalendarState = {
   /** false fuera de claude.ai: no hay conector que leer. */
   available: boolean;
   loading: boolean;
+  /** De hoy en adelante (3 semanas). */
   events: CalEvent[];
+  /** Incluye los días ya pasados de esta semana (desde el lunes), para Entreno y Trabajo. */
+  week: CalEvent[];
   error: string | null;
 };
 
-let state: CalendarState = { available: false, loading: false, events: [], error: null };
+let state: CalendarState = { available: false, loading: false, events: [], week: [], error: null };
 const listeners = new Set<(s: CalendarState) => void>();
 let started = false;
 
@@ -109,22 +112,25 @@ export function subscribeCalendar(fn: (s: CalendarState) => void) {
 async function load(refresh = false) {
   const mcp = await getCapability("mcp");
   if (!mcp) return;
-  if (!refresh) emit({ available: true, loading: true, events: [], error: null });
+  if (!refresh) emit({ available: true, loading: true, events: [], week: [], error: null });
   const today = todayISO();
+  const dow = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const monday = addDays(today, dow === 0 ? -6 : 1 - dow);
   try {
     const payload = await readTool(mcp, CALENDAR_SERVER, "list_events", {
-      startTime: midnightIn(today),
+      startTime: midnightIn(monday),
       // 3 semanas: la vista de la semana usa 7 días; Deadlines FIU mira más lejos.
       endTime: midnightIn(addDays(today, 21)),
       timeZone: TZ,
       orderBy: "startTime",
       pageSize: 250,
     }, refresh ? 0 : undefined);
-    const events = parseEvents(payload);
-    emit({ available: true, loading: false, events, error: null });
+    const all = parseEvents(payload);
+    const events = all.filter((e) => e.date >= today);
+    emit({ available: true, loading: false, events, week: all, error: null });
     void saveSnapshot(events);
   } catch (err) {
-    emit({ available: true, loading: false, events: [], error: explainMcpError(err, "Google Calendar") });
+    emit({ available: true, loading: false, events: [], week: [], error: explainMcpError(err, "Google Calendar") });
   }
 }
 

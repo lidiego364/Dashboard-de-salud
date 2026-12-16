@@ -3,7 +3,8 @@
 import { useData } from "@/components/DataProvider";
 import { useActivities } from "@/components/useLive";
 import { addDays, dayNum, dowShort, todayISO } from "@/lib/dates";
-import { inPlan, mondayOf, planFor } from "@/lib/plan";
+import { blocksFor, inPlan, mondayOf } from "@/lib/plan";
+import { useCalendar } from "@/components/useCalendar";
 import type { Activity } from "@/lib/activities";
 
 export type DayTraining = {
@@ -18,12 +19,16 @@ export type DayTraining = {
 export function useTrainingWeek(offsetWeeks = 0) {
   const { training, create, remove } = useData();
   const acts = useActivities();
+  const cal = useCalendar();
   const today = todayISO();
   const monday = addDays(mondayOf(today, addDays), offsetWeeks * 7);
+  // El calendario solo cubre esta semana y las 2 siguientes; para otras semanas se usa el plan.
+  const calOk = cal.available && !cal.loading && !cal.error && offsetWeeks >= 0 && offsetWeeks <= 2;
   const days: DayTraining[] = Array.from({ length: 7 }, (_, i) => {
     const date = addDays(monday, i);
-    const plan = planFor(date);
-    const gymPlan = plan.find((b) => b.kind === "gym");
+    const plan = blocksFor(date, calOk ? cal.week : null);
+    // "Gym de reposición" del sábado no cuenta como planeado: solo si faltaste.
+    const gymPlan = plan.find((b) => b.kind === "gym" && !/reposici/i.test(b.title));
     const dayActs = acts.items.filter((a) => a.date === date);
     const manGym = training.find((t) => t.date === date && t.kind === "gym") ?? null;
     const manPadel = training.find((t) => t.date === date && t.kind === "padel") ?? null;
@@ -31,15 +36,15 @@ export function useTrainingWeek(offsetWeeks = 0) {
     const gPadel = dayActs.some((a) => a.kind === "padel");
     return {
       date,
-      gym: { planned: !!gymPlan, label: gymPlan ? gymPlan.title.replace("Gym · ", "") : null, done: gGym || !!manGym, via: gGym ? "garmin" : manGym ? "manual" : null, manualId: manGym?.id ?? null },
+      gym: { planned: !!gymPlan, label: gymPlan ? gymPlan.title.replace(/^Gym \u00b7 /, "").replace(/ - P[A\u00c1]DEL ARENA$/i, "") : null, done: gGym || !!manGym, via: gGym ? "garmin" : manGym ? "manual" : null, manualId: manGym?.id ?? null },
       padel: { planned: plan.some((b) => b.kind === "padel"), done: gPadel || !!manPadel, via: gPadel ? "garmin" : manPadel ? "manual" : null, manualId: manPadel?.id ?? null },
       unknown: dayActs.filter((a) => a.kind === "otro"),
     };
   });
   const weekdays = days.slice(0, 5);
-  const gymPlanned = weekdays.filter((d) => d.gym.planned).length;
+  const gymPlanned = days.filter((d) => d.gym.planned).length;
   const gymDone = days.filter((d) => d.gym.done).length; // el sábado cuenta como reposición
-  const padelPlanned = weekdays.filter((d) => d.padel.planned).length;
+  const padelPlanned = days.filter((d) => d.padel.planned).length;
   const padelDone = days.filter((d) => d.padel.done).length;
   const missedGym = weekdays.filter((d) => d.gym.planned && !d.gym.done && d.date < today).length;
   const saturday = days[5];
@@ -53,7 +58,7 @@ export function useTrainingWeek(offsetWeeks = 0) {
     else create("training", { date: d.date, kind });
   };
 
-  return { monday, days, today, gymPlanned, gymDone, padelPlanned, padelDone, missedGym, makeupNeeded, minutes, acts, toggle, inPlan: inPlan(monday) || inPlan(addDays(monday, 6)) };
+  return { fromCalendar: calOk, monday, days, today, gymPlanned, gymDone, padelPlanned, padelDone, missedGym, makeupNeeded, minutes, acts, toggle, inPlan: inPlan(monday) || inPlan(addDays(monday, 6)) };
 }
 
 function Chip({ label, icon, done, missed, via, onClick }: { label: string; icon: string; done: boolean; missed: boolean; via: string | null; onClick: () => void }) {

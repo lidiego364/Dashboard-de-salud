@@ -2,7 +2,7 @@
 // Sirve para saber qué entreno/foco tocaba cada día aunque el calendario no
 // se pueda leer, y para clasificar los eventos del calendario por tipo.
 import { dayOfWeek } from "./dates";
-import type { ProjectKey } from "./types";
+import { PROJECT_KEYS, PROJECTS, type ProjectKey } from "./types";
 
 export const PLAN_RANGE = { from: "2026-12-14", to: "2027-01-14" };
 export const HOLIDAYS = ["2026-12-25", "2027-01-01"];
@@ -43,6 +43,8 @@ export const MAKEUP = { title: "Gym de reposición", start: "10:00", end: "11:30
 /** Tipo de un evento del calendario por su título. */
 export function kindOf(title: string, course?: string | null): BlockKind {
   const t = title.toLowerCase();
+  // Clases del gym que reservas por la app (Reform en Pádel Arena: "Reform: Wellness (Cubierta) - PÁDEL ARENA").
+  if (/reform|wellness|pilates|funcional|crossfit|spinning|hiit/.test(t)) return "gym";
   if (/p[a\u00e1]del/.test(t)) return "padel";
   if (/\bgym\b|gimnasio/.test(t)) return "gym";
   if (/^ida |vuelta a casa|oficina|tr[a\u00e1]fico|transporte/.test(t)) return "transporte";
@@ -72,4 +74,20 @@ export const minutesBetween = (a: string, b: string) => {
 export function mondayOf(date: string, addDaysFn: (d: string, n: number) => string): string {
   const dow = dayOfWeek(date);
   return addDaysFn(date, dow === 0 ? -6 : 1 - dow);
+}
+
+type CalLike = { date: string; time: string | null; endTime: string | null; title: string; course: string | null };
+
+/** Bloques de un día: del calendario si se pudo leer (lo que de verdad reservaste),
+ *  si no, del plan fijo. */
+export function blocksFor(date: string, cal: CalLike[] | null): Block[] {
+  if (!cal) return planFor(date);
+  return cal
+    .filter((e) => e.date === date && e.time && e.endTime)
+    .map((e) => {
+      const kind = kindOf(e.title, e.course);
+      const project = kind === "foco" ? (/revisi/i.test(e.title) ? "review" : PROJECT_KEYS.find((k) => PROJECTS[k].match.test(e.title))) : undefined;
+      return { kind, title: e.title.trim(), start: e.time!, end: e.endTime!, ...(project ? { project } : {}) } as Block;
+    })
+    .sort((a, b) => a.start.localeCompare(b.start));
 }
