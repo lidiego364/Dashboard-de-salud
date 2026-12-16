@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Card } from "@/components/Cards";
 import { useCard } from "@/components/useLive";
 import { CARD, cardSummary, refreshCard, type CardMove } from "@/lib/bbva";
-import { addDays, relativeDays, shortDate, todayISO } from "@/lib/dates";
+import { useData } from "@/components/DataProvider";
+import { addDays, nowHM, relativeDays, shortDate, todayISO } from "@/lib/dates";
 import { FIN_CATEGORIES } from "@/lib/types";
 
 export const soles = (n: number, cents = true) =>
@@ -244,19 +245,77 @@ export function debitSummary(moves: CardMove[], today = todayISO()) {
   };
 }
 
-/** Débito este mes, corto, para "Hoy". */
+/* ---------- Saldo de la cuenta de débito ----------
+ * Diego fija un saldo de partida ("me quedan S/ X ahora") y desde ese momento
+ * se le resta cada compra con débito, cada Plin y cada pago de la tarjeta de
+ * crédito (sale de la misma cuenta). Se guarda en `settings`. */
+const DEBIT_DEFAULT = { amount: 1100, at: 202612160857 };
+const stampNow = () => Number(todayISO().replace(/-/g, "") + nowHM().replace(":", ""));
+const moveStamp = (m: CardMove) => Number(m.date.replace(/-/g, "") + (m.time ?? "00:00").replace(":", ""));
+const stampDate = (s: number) => {
+  const t = String(s);
+  return { date: `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}`, time: `${t.slice(8, 10)}:${t.slice(10, 12)}` };
+};
+
+export function useDebitBalance(moves: CardMove[]) {
+  const { settings, create, patch } = useData();
+  const amountRow = settings.find((s) => s.key === "debit_start");
+  const atRow = settings.find((s) => s.key === "debit_start_at");
+  const start = amountRow?.value ?? DEBIT_DEFAULT.amount;
+  const at = atRow?.value ?? DEBIT_DEFAULT.at;
+  const since = moves
+    .filter((m) => m.currency === "PEN" && (m.kind === "plin" || m.kind === "pago" || (m.kind === "consumo" && m.card !== CARD.last4)))
+    .filter((m) => moveStamp(m) > at)
+    .sort(byNewest);
+  const spent = sumPEN(since);
+  const save = async (value: number) => {
+    const now = stampNow();
+    await (amountRow ? patch("settings", amountRow.id, { value }) : create("settings", { key: "debit_start", value }));
+    await (atRow ? patch("settings", atRow.id, { value: now }) : create("settings", { key: "debit_start_at", value: now }));
+  };
+  return { start, since: stampDate(at), moves: since, spent, left: start - spent, save };
+}
+
+function BalanceEditor({ current, onSave, onClose }: { current: number; onSave: (v: number) => Promise<void>; onClose: () => void }) {
+  const [v, setV] = useState(current.toFixed(2));
+  const n = Number(v.replace(",", "."));
+  const ok = Number.isFinite(n) && n >= 0 && v.trim() !== "";
+  return (
+    <form
+      style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!ok) return;
+        await onSave(Math.round(n * 100) / 100);
+        onClose();
+      }}
+    >
+      <span className="small muted">Me quedan S/</span>
+      <input className="input" inputMode="decimal" autoFocus value={v} onChange={(e) => setV(e.target.value)} style={{ width: 120 }} aria-label="Saldo actual en soles" />
+      <button className="btn btn-primary" type="submit" disabled={!ok}>Guardar</button>
+      <button className="btn btn-ghost" type="button" onClick={onClose}>Cancelar</button>
+      <span className="small muted" style={{ flexBasis: "100%" }}>Desde ahora se le restan tus compras con débito, Plin y pagos de la tarjeta.</span>
+    </form>
+  );
+}
+
+/** Débito, corto, para "Hoy": lo que te queda en la cuenta. */
 export function DebitMini() {
   const state = useCard();
+  const bal = useDebitBalance(state.moves);
   if (!state.moves.length) return null;
   const d = debitSummary(state.moves);
   return (
     <Card style={{ gap: 6 }}>
       <div className="card-kicker">Débito BBVA{d.cards.length ? ` ·${d.cards.join(" ·")}` : ""}</div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 22, fontWeight: 500, letterSpacing: "-0.02em" }}>{soles(d.monthTotal)}</span>
-        <span className="small muted">este mes · {soles(d.week)} en 7 días</span>
+        <span style={{ fontSize: 22, fontWeight: 500, letterSpacing: "-0.02em", color: bal.left < 0 ? "#b3261e" : undefined }}>{soles(bal.left)}</span>
+        <span className="small muted">te quedan de {soles(bal.start, false)}</span>
       </div>
-      {d.plinTotal > 0 && <div className="small muted">+ {soles(d.plinTotal)} en Plin/Yape este mes</div>}
+      <div className="small muted">
+        Gastado este mes: {soles(d.monthTotal)}
+        {d.plinTotal > 0 ? ` + ${soles(d.plinTotal)} en Plin` : ""}
+      </div>
     </Card>
   );
 }
@@ -266,6 +325,8 @@ export function DebitPanel() {
   const state = useCard();
   const today = todayISO();
   const [showAll, setShowAll] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const bal = useDebitBalance(state.moves);
   if (!state.moves.length) return <Card><Unavailable state={state} /></Card>;
   const d = debitSummary(state.moves, today);
   const byCat = new Map<string, number>();
@@ -279,6 +340,19 @@ export function DebitPanel() {
           <i className="ph ph-bank" style={{ fontSize: 20, color: "var(--color-neutral-400)" }} />
           <div className="card-title">Débito BBVA{d.cards.length ? ` ·${d.cards.join(" ·")}` : ""}</div>
         </div>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+          <span className="kpi-label" style={{ flexBasis: "100%" }}>Te queda en la cuenta</span>
+          <span style={{ fontSize: 34, fontWeight: 500, letterSpacing: "-0.02em", color: bal.left < 0 ? "#b3261e" : undefined }}>{soles(bal.left)}</span>
+          <span className="small muted">
+            de {soles(bal.start)} · {bal.moves.length ? `${soles(bal.spent)} gastado` : "nada gastado"} desde el {shortDate(bal.since.date)}, {bal.since.time}
+          </span>
+          {!editing && (
+            <button className="btn btn-ghost" style={{ marginLeft: "auto", fontSize: 12 }} onClick={() => setEditing(true)}>
+              <i className="ph ph-pencil-simple" /> Editar saldo
+            </button>
+          )}
+        </div>
+        {editing && <BalanceEditor current={bal.left} onSave={bal.save} onClose={() => setEditing(false)} />}
         <div className="kpis">
           <div className="kpi">
             <span className="kpi-label">Gastado este mes</span>
